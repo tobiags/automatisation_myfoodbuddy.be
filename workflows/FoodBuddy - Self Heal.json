@@ -1,0 +1,530 @@
+{
+  "name": "FoodBuddy - Self Heal",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "6fb0e5fc-7c02-46fd-8659-d247ae21d3e6",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -656,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\nconst msg = (err.execution?.error?.message || err.error?.message || '').toLowerCase();\nconst workflow = err.workflow?.name || 'unknown';\n\nlet errorType = 'unknown';\nif (msg.includes('timeout') || msg.includes('etimedout') || msg.includes('econnreset')) {\n  errorType = 'google_sheets_timeout';\n} else if (msg.includes('429') || msg.includes('rate limit') || msg.includes('too many')) {\n  errorType = 'meta_rate_limit';\n} else if (msg.includes('json') || msg.includes('syntaxerror') || msg.includes('parse')) {\n  errorType = 'session_corrupt';\n}\n\nreturn [{ json: {\n  errorType,\n  workflow,\n  rawMessage: err.execution?.error?.message || err.error?.message || 'Unknown error',\n  fullContext: JSON.stringify(err).substring(0, 2000),\n  timestamp: new Date().toISOString()\n}}];"
+      },
+      "id": "4da8e9cf-8594-4526-aaa6-e6ab400d1f1f",
+      "name": "Classify Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "output": "={{ $json.errorType === 'google_sheets_timeout' ? 0 : $json.errorType === 'meta_rate_limit' ? 1 : $json.errorType === 'session_corrupt' ? 2 : 3 }}"
+      },
+      "id": "0aded9aa-f916-4e81-be49-ffba493102d8",
+      "name": "Route Error",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: {\n  ...item,\n  fix_applied: 'Google Sheets timeout - le client peut renvoyer son message',\n  resolved: 'true'\n}}];"
+      },
+      "id": "90418157-2be0-4664-9183-f3502dd890be",
+      "name": "Fix Sheets Timeout",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: {\n  ...item,\n  fix_applied: 'Meta rate limit 429 - pause automatique, le client peut renvoyer dans 1 minute',\n  resolved: 'true'\n}}];"
+      },
+      "id": "52eceabb-7a92-4919-9483-a5c724b8eade",
+      "name": "Fix Meta Rate Limit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "ba5fcc41-c00d-4c8d-83fa-ca02020ef720",
+      "name": "Read Sessions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        320
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const sessions = $input.all();\nconst toReset = sessions.filter(s => {\n  if (!s.json.phone) return false;\n  try { JSON.parse(s.json.order_json || '{}'); return false; }\n  catch(e) { return true; }\n});\nif (toReset.length === 0) {\n  return [{ json: { phone: '_none_', fix_applied: 'Aucune session corrompue trouvee', resolved: 'true' } }];\n}\nreturn toReset.map(s => ({ json: {\n  phone: s.json.phone,\n  fix_applied: 'Session reinitialisee pour ' + s.json.phone,\n  resolved: 'true'\n}}));"
+      },
+      "id": "da4450fb-d8ae-4ea6-9b72-f56cd20d0aff",
+      "name": "Reset Corrupt Sessions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone }}",
+            "step": "start",
+            "order_json": "{}",
+            "timestamp": "={{ $now }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "order_json",
+              "displayName": "order_json",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "47ed7f4c-c8be-4481-9bf6-b82e1687537f",
+      "name": "Write Reset Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        320
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={{ {model: 'llama-3.3-70b-versatile', messages: [{role: 'system', content: 'Tu es expert n8n et WhatsApp Bot. Analyse cette erreur de workflow chatbot WhatsApp pour un food truck belge. Diagnostic en 2-3 lignes + suggestion fix en 1-2 lignes. Francais, concis.'},{role: 'user', content: 'Workflow: ' + $('Classify Error').first().json.workflow + '\\nErreur: ' + $('Classify Error').first().json.rawMessage + '\\nContexte: ' + $('Classify Error').first().json.fullContext}], max_tokens: 300, temperature: 0.3} }}",
+        "options": {}
+      },
+      "id": "99ff0271-49cc-4bc4-84ee-8156aab4e6ec",
+      "name": "AI Diagnosis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GROQ_CREDENTIAL_ID",
+          "name": "Groq API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const diagnosis = $input.first().json?.choices?.[0]?.message?.content || 'Diagnostic IA indisponible';\nconst classify = $('Classify Error').first().json;\nconst heure = new Date().toLocaleTimeString('fr-BE', {timeZone: 'Europe/Brussels', hour: '2-digit', minute: '2-digit'});\n\nconst ownerMessage = '🚨 *Erreur FoodBuddy*\\n\\n📋 Workflow : ' + classify.workflow + '\\n⏰ ' + heure + '\\n\\n❌ *Erreur :*\\n' + classify.rawMessage.substring(0, 200) + '\\n\\n🤖 *Diagnostic IA :*\\n' + diagnosis + '\\n\\n_Loggé dans Google Sheets > ERRORS_';\n\nreturn [{ json: {\n  ownerMessage,\n  fix_applied: diagnosis.substring(0, 300),\n  resolved: 'false'\n}}];"
+      },
+      "id": "437ce722-0777-49b7-95a5-041721c1438e",
+      "name": "Format Owner Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/1081594311695034/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={{ {messaging_product: 'whatsapp', to: '32472840463', type: 'text', text: {body: $json.ownerMessage}} }}",
+        "options": {}
+      },
+      "id": "4f3d2966-2a8a-4f8a-9e46-45d8e18321ec",
+      "name": "Notify Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hRSuMG1zm5tjVuL3",
+          "name": "Meta WhatsApp API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge tous les chemins vers un seul output pour le log\nconst item = $input.first().json;\nconst classify = $('Classify Error').first().json;\nreturn [{ json: {\n  timestamp: classify.timestamp,\n  workflow: classify.workflow,\n  error_type: classify.errorType,\n  message: classify.rawMessage,\n  fix_applied: item.fix_applied || 'N/A',\n  resolved: item.resolved || 'false'\n}}];"
+      },
+      "id": "95155fa1-91cb-47af-8860-31d41c12d06b",
+      "name": "Prepare Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ERRORS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "workflow": "={{ $json.workflow }}",
+            "error_type": "={{ $json.error_type }}",
+            "message": "={{ $json.message }}",
+            "fix_applied": "={{ $json.fix_applied }}",
+            "resolved": "={{ $json.resolved }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "error_type",
+              "displayName": "error_type",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "fix_applied",
+              "displayName": "fix_applied",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "resolved",
+              "displayName": "resolved",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7ca0fad3-a908-4373-9fd9-0b5ca818d295",
+      "name": "Log to ERRORS Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        240
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Error": {
+      "main": [
+        [
+          {
+            "node": "Route Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Error": {
+      "main": [
+        [
+          {
+            "node": "Fix Sheets Timeout",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fix Meta Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Sessions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Diagnosis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fix Sheets Timeout": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fix Meta Rate Limit": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sessions": {
+      "main": [
+        [
+          {
+            "node": "Reset Corrupt Sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Corrupt Sessions": {
+      "main": [
+        [
+          {
+            "node": "Write Reset Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Reset Session": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Diagnosis": {
+      "main": [
+        [
+          {
+            "node": "Format Owner Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Owner Message": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Owner": {
+      "main": [
+        [
+          {
+            "node": "Prepare Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Log": {
+      "main": [
+        [
+          {
+            "node": "Log to ERRORS Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "88cfb4c7-ef95-4ae4-bd3a-ec49faecdffa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "552a7bef4af151e348599b3ce62f7277353c34916765ab49dd6cb9625079cd23"
+  },
+  "id": "aH3lvlamtK7wcLtE",
+  "tags": []
+}

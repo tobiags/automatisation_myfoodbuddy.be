@@ -1,0 +1,196 @@
+{
+  "name": "FoodBuddy - Session Cleanup",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "6e11e25c-b058-4271-b902-de7fbdceb1fd",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "375d8768-53cf-4b27-86d3-0a0f8926137f",
+      "name": "Read Sessions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        352
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);\n\nconst toDelete = [];\n\nfor (const item of $input.all()) {\n  const step = item.json.step;\n  const timestamp = item.json.timestamp;\n  if (!timestamp || step === 'confirmed') continue;\n  const sessionTime = new Date(timestamp);\n  if (sessionTime < twoHoursAgo) {\n    toDelete.push(item);\n  }\n}\n\nif (toDelete.length === 0) {\n  return []; // Stop execution - rien à expirer\n}\n\nreturn toDelete;"
+      },
+      "id": "0c934d8e-1927-47b8-94c7-205bdf2e3353",
+      "name": "Filter Expired",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone }}",
+            "step": "expired",
+            "order_json": "{}",
+            "timestamp": "={{ $now }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "order_json",
+              "displayName": "order_json",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8a229a4e-c7b0-4a3c-98d6-51dd59fd6048",
+      "name": "Clear Expired Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        352
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Read Sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sessions": {
+      "main": [
+        [
+          {
+            "node": "Filter Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Expired": {
+      "main": [
+        [
+          {
+            "node": "Clear Expired Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "aH3lvlamtK7wcLtE",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "87709605-a965-401d-9714-ee1a296ae285",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "552a7bef4af151e348599b3ce62f7277353c34916765ab49dd6cb9625079cd23"
+  },
+  "id": "r33LSj7CDIyyOonf",
+  "tags": []
+}

@@ -1,0 +1,503 @@
+{
+  "name": "FoodBuddy - Main Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "foodbuddy",
+        "options": {}
+      },
+      "id": "298b55f8-cbeb-49d5-bd2a-6cd7ef0db198",
+      "name": "Webhook POST",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        2336
+      ],
+      "webhookId": "foodbuddy-post"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n wraps webhook POST body under .body\nconst body = $input.first().json.body || $input.first().json;\ntry {\n  const value = body?.entry?.[0]?.changes?.[0]?.value;\n  if (value?.messages?.[0]) {\n    const msg = value.messages[0];\n    return [{ json: {\n      isMessage: true,\n      phone: msg.from,\n      messageText: msg.text?.body || '',\n      messageType: msg.type\n    }}];\n  }\n  return [{ json: { isMessage: false, phone: '', messageText: '', messageType: '' } }];\n} catch(e) {\n  return [{ json: { isMessage: false, phone: '', messageText: '', messageType: '' } }];\n}"
+      },
+      "id": "2da7ec76-1794-449a-8932-91ccf21e5a43",
+      "name": "Parse Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3776,
+        2336
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-text",
+              "leftValue": "={{ $json.isMessage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            },
+            {
+              "id": "is-text-type",
+              "leftValue": "={{ $json.messageType }}",
+              "rightValue": "text",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "621b2516-80df-4b3a-8ab4-d334341ef0a6",
+      "name": "Is Text Message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        2336
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "4fd0f470-cf8f-4da6-83a3-198453c3697d",
+      "name": "Read SESSIONS",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4224,
+        2208
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "MENU",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "406bc981-1f4f-4337-84d7-2d8517c84a63",
+      "name": "Read MENU",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4560,
+        2608
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- CONFIG ----\nconst OWNER_PHONE = '32472840463'; // ex: 32472840463 (sans +)\n\n// ---- INPUTS ----\nconst phone = $('Parse Payload').first().json.phone;\nconst messageText = ($('Parse Payload').first().json.messageText || '').trim();\n\n// ---- SESSION ----\nconst allSessions = $('Read SESSIONS').all();\nconst sessionRow = allSessions.find(item => item.json.phone === phone);\nconst step = sessionRow ? sessionRow.json.step : null;\nconst orderJson = (sessionRow && sessionRow.json.order_json)\n  ? JSON.parse(sessionRow.json.order_json)\n  : {};\n\n// ---- MENU DU JOUR ----\nconst allMenus = $('Read MENU').all();\nconst days = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];\nconst brusselsNow = new Date(new Date().toLocaleString('en-US', {timeZone: 'Europe/Brussels'}));\nconst todayName = days[brusselsNow.getDay()];\nconst todayMenuRow = allMenus.find(item => item.json.jour === todayName);\n\n// ---- HORAIRES ----\nconst hour = brusselsNow.getHours();\nconst dayIndex = brusselsNow.getDay();\nconst isOpen = dayIndex >= 1 && dayIndex <= 5 && hour >= 11 && hour < 14;\n\nif (!isOpen || !todayMenuRow) {\n  return [{ json: {\n    phone,\n    responseMessage: \"😊 *Food Buddy* est ouvert du lundi au vendredi de *11h à 14h*.\\n\\nÀ bientôt ! 🍔\",\n    nextStep: step,\n    newOrder: sessionRow ? sessionRow.json.order_json : '{}',\n    sessionAction: 'none',\n    shouldNotifyOwner: false,\n    ownerPhone: OWNER_PHONE,\n    ownerMessage: ''\n  }}];\n}\n\nconst todayMenu = todayMenuRow.json;\nconst quotidienRow = allMenus.find(item => item.json.jour === 'quotidien');\nconst platsJour = JSON.parse(todayMenu.plats_json);\nconst platsQuotidien = quotidienRow ? JSON.parse(quotidienRow.json.plats_json) : [];\nconst offset = platsJour.length;\nconst platsQuotidienNumbered = platsQuotidien.map((p, i) => ({...p, id: offset + i + 1}));\nconst plats = [...platsJour, ...platsQuotidienNumbered];\nconst formulePrix = parseFloat(todayMenu.formule_prix);\nconst msgLower = messageText.toLowerCase();\n\n// ---- BOISSONS ----\nconst boissonsHomemade = [\n  {id:1, nom:\"Ice Tea Menthe\", prix:3.00},\n  {id:2, nom:\"Ice Tea Fruits des bois\", prix:3.00},\n  {id:3, nom:\"Ice Tea Mangue\", prix:3.00},\n  {id:4, nom:\"Limonade Citron\", prix:3.00}\n];\nconst boissonsSofts = [\n  {id:5, nom:\"Coca Cola\", prix:2.50},\n  {id:6, nom:\"Coca Cola Zéro\", prix:2.50},\n  {id:7, nom:\"Sprite\", prix:2.50},\n  {id:8, nom:\"RedBull\", prix:2.50},\n  {id:9, nom:\"Eau Plate Spa\", prix:2.50},\n  {id:10, nom:\"Eau Pétillante Spa\", prix:2.50},\n  {id:11, nom:\"Maes\", prix:2.50}\n];\nconst allBoissons = [...boissonsHomemade, ...boissonsSofts];\n\n// ---- DESSERTS MERCREDI ----\nconst dessertsMercredi = [\n  {id:1, nom:\"Biskits\", description:\"Spéculoos\"},\n  {id:2, nom:\"Salty Caramel\", description:\"Popcorn - Caramel Beurre salé\"},\n  {id:3, nom:\"Citrus Power\", description:\"Citron vert - Basilic\"},\n  {id:4, nom:\"Choco Pop\", description:\"Trio de chocolat\"}\n];\n\nfunction formatBoissons() {\n  let msg = \"🥤 *Choisissez votre boisson :*\\n\\n🌿 *Homemade (3,00€)*\\n\";\n  boissonsHomemade.forEach(b => { msg += `${b.id}. ${b.nom}\\n`; });\n  msg += \"\\n🥫 *Softs & Autres (2,50€)*\\n\";\n  boissonsSofts.forEach(b => { msg += `${b.id}. ${b.nom}\\n`; });\n  msg += \"\\nTapez le numéro de votre choix.\";\n  return msg;\n}\n\nfunction formatMenu() {\n  let msg = `🍽️ *Menu du jour — ${todayMenu.concept}*\n\n`;\n  platsJour.forEach(p => {\n    msg += `${p.id}. *${p.nom}* — ${p.description} — ${p.prix.toFixed(2)}€\n`;\n  });\n  if (platsQuotidienNumbered.length > 0) {\n    msg += `\n🥪 *Sandwichs (tous les jours)*\n`;\n    platsQuotidienNumbered.forEach(p => {\n      msg += `${p.id}. *${p.nom}* — ${p.description} — ${p.prix.toFixed(2)}€\n`;\n    });\n  }\n  msg += `\n📦 *Formule à ${formulePrix.toFixed(2)}€* : plat + dessert (${todayMenu.dessert}) + boisson\n`;\n  msg += \"\nTapez le numéro de votre choix.\";\n  return msg;\n}\n\nlet responseMessage = '';\nlet nextStep = step;\nlet newOrder = {...orderJson};\nlet sessionAction = sessionRow ? 'update' : 'append';\nlet shouldNotifyOwner = false;\nlet ownerMessage = '';\n\n// ---- ROUTER ----\nif (!step || step === 'confirmed') {\n  responseMessage = `👋 Bienvenue chez *Food Buddy* !\\n\\nAujourd'hui c'est *${todayMenu.concept}* 🍽️\\n\\nVoulez-vous voir le menu ? Répondez *OUI*`;\n  nextStep = 'start';\n  newOrder = {};\n\n} else if (step === 'start') {\n  if (msgLower === 'oui') {\n    responseMessage = formatMenu();\n    nextStep = 'menu_shown';\n  } else {\n    responseMessage = `Répondez *OUI* pour voir le menu 😊`;\n    nextStep = 'start';\n  }\n\n} else if (step === 'menu_shown') {\n  const choice = parseInt(messageText);\n  const plat = plats.find(p => p.id === choice);\n  if (plat) {\n    newOrder = {plat: plat.nom, prix_plat: plat.prix};\n    responseMessage = `✅ Vous avez choisi : *${plat.nom}* (${plat.prix.toFixed(2)}€)\\n\\nVoulez-vous la *formule complète à ${formulePrix.toFixed(2)}€* ?\\n(plat + dessert + boisson)\\n\\nRépondez *OUI* ou *NON*`;\n    nextStep = 'item_chosen';\n  } else {\n    responseMessage = `😅 Tapez le numéro de votre plat (1 à ${plats.length}).`;\n    nextStep = 'menu_shown';\n  }\n\n} else if (step === 'item_chosen') {\n  if (msgLower === 'oui') {\n    newOrder = {...orderJson, formule: true};\n    responseMessage = formatBoissons();\n    nextStep = 'formule_yes_boisson';\n  } else if (msgLower === 'non') {\n    newOrder = {...orderJson, formule: false};\n    responseMessage = formatBoissons();\n    nextStep = 'formule_no_boisson';\n  } else {\n    responseMessage = `😅 Répondez *OUI* pour la formule ou *NON* pour le plat seul.`;\n    nextStep = 'item_chosen';\n  }\n\n} else if (step === 'formule_yes_boisson') {\n  const choice = parseInt(messageText);\n  const boisson = allBoissons.find(b => b.id === choice);\n  if (boisson) {\n    newOrder = {...orderJson, boisson: boisson.nom, prix_boisson: boisson.prix};\n    if (todayName === 'mercredi') {\n      let msg = \"🍰 *Choisissez votre Popette sucrée :*\\n\\n\";\n      dessertsMercredi.forEach(d => { msg += `${d.id}. *${d.nom}* — ${d.description}\\n`; });\n      msg += \"\\nTapez le numéro de votre choix.\";\n      responseMessage = msg;\n      nextStep = 'formule_yes_dessert';\n    } else {\n      newOrder = {...newOrder, dessert: todayMenu.dessert};\n      responseMessage = `🍰 Dessert inclus : *${todayMenu.dessert}*\\n\\n👤 Quel est votre *prénom* ?`;\n      nextStep = 'name_asked';\n    }\n  } else {\n    responseMessage = `😅 Tapez un numéro entre 1 et ${allBoissons.length}.`;\n    nextStep = 'formule_yes_boisson';\n  }\n\n} else if (step === 'formule_no_boisson') {\n  const choice = parseInt(messageText);\n  const boisson = allBoissons.find(b => b.id === choice);\n  if (boisson) {\n    newOrder = {...orderJson, boisson: boisson.nom, prix_boisson: boisson.prix};\n    responseMessage = `👤 Quel est votre *prénom* ?`;\n    nextStep = 'name_asked';\n  } else {\n    responseMessage = `😅 Tapez un numéro entre 1 et ${allBoissons.length}.`;\n    nextStep = 'formule_no_boisson';\n  }\n\n} else if (step === 'formule_yes_dessert') {\n  const choice = parseInt(messageText);\n  const dessert = dessertsMercredi.find(d => d.id === choice);\n  if (dessert) {\n    newOrder = {...orderJson, dessert: dessert.nom};\n    responseMessage = `👤 Quel est votre *prénom* ?`;\n    nextStep = 'name_asked';\n  } else {\n    responseMessage = `😅 Tapez un numéro entre 1 et ${dessertsMercredi.length}.`;\n    nextStep = 'formule_yes_dessert';\n  }\n\n} else if (step === 'name_asked') {\n  const prenom = messageText.trim();\n  const isFormule = orderJson.formule === true;\n  const total = isFormule\n    ? formulePrix\n    : (orderJson.prix_plat || 0) + (orderJson.prix_boisson || 0);\n\n  newOrder = {...orderJson, prenom, total, confirmed_at: new Date().toISOString()};\n\n  let recap = `✅ *Commande confirmée pour ${prenom} !*\\n\\n`;\n  recap += `🍽️ ${orderJson.plat}\\n`;\n  if (orderJson.boisson) recap += `🥤 ${orderJson.boisson}\\n`;\n  if (orderJson.dessert) recap += `🍰 ${orderJson.dessert}\\n`;\n  recap += `\\n💰 *Total : ${total.toFixed(2)}€*`;\n  if (isFormule) recap += ` (formule)`;\n  recap += `\\n\\nPaiement sur place. À tout à l'heure chez *Food Buddy* ! 🍔`;\n\n  responseMessage = recap;\n  nextStep = 'confirmed';\n  shouldNotifyOwner = true;\n\n  const heure = brusselsNow.toLocaleTimeString('fr-BE', {hour: '2-digit', minute: '2-digit'});\n  ownerMessage = `🔔 *Nouvelle commande !*\\n\\n👤 ${prenom}\\n📱 +${phone}\\n🍽️ ${orderJson.plat}`;\n  if (orderJson.boisson) ownerMessage += `\\n🥤 ${orderJson.boisson}`;\n  if (orderJson.dessert) ownerMessage += `\\n🍰 ${orderJson.dessert}`;\n  ownerMessage += `\\n💰 ${total.toFixed(2)}€`;\n  if (isFormule) ownerMessage += ` (formule)`;\n  ownerMessage += `\\n⏰ ${heure}`;\n\n} else {\n  responseMessage = `😅 Je n'ai pas compris. Envoyez n'importe quel message pour recommencer.`;\n  nextStep = 'start';\n  newOrder = {};\n}\n\nconst whatsappPayload = JSON.stringify({\n  messaging_product: 'whatsapp',\n  to: phone,\n  type: 'text',\n  text: { body: responseMessage }\n});\n\nconst ownerPayload = JSON.stringify({\n  messaging_product: 'whatsapp',\n  to: OWNER_PHONE,\n  type: 'text',\n  text: { body: ownerMessage }\n});\n\nreturn [{ json: {\n  phone,\n  responseMessage,\n  nextStep,\n  newOrder: JSON.stringify(newOrder),\n  sessionAction,\n  shouldNotifyOwner,\n  ownerPhone: OWNER_PHONE,\n  ownerMessage,\n  whatsappPayload,\n  ownerPayload\n}}];"
+      },
+      "id": "2224c604-cc9a-4ac7-8f3f-572bbb729d93",
+      "name": "Main Logic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4352,
+        2336
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-session-action",
+              "leftValue": "={{ $json.sessionAction }}",
+              "rightValue": "none",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6e1d8775-390c-4b08-a113-f127bed75e7e",
+      "name": "Should Update Session",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4656,
+        2336
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1aK1jgTN0GpuPRyvf_J3q5TePdb8guelkkRiYPjiAsd4",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SESSIONS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone }}",
+            "step": "={{ $json.nextStep }}",
+            "order_json": "={{ $json.newOrder }}",
+            "timestamp": "={{ $now }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "order_json",
+              "displayName": "order_json",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "056e51da-5e84-4c6f-9424-a79b42e0b6ed",
+      "name": "Update Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4880,
+        2208
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "3ApN8s3a16ObMP23",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/1081594311695034/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Main Logic').first().json.whatsappPayload }}",
+        "options": {}
+      },
+      "id": "511bd167-7b1f-476c-b268-ca67a9db965e",
+      "name": "Send to Client",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4880,
+        2448
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hRSuMG1zm5tjVuL3",
+          "name": "Meta WhatsApp API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-notify",
+              "leftValue": "={{ $('Main Logic').item.json.shouldNotifyOwner }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7ffe24ef-433c-4c7a-9859-971e058a4331",
+      "name": "Should Notify Owner",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        5104,
+        2448
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/1081594311695034/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Main Logic').first().json.ownerPayload }}",
+        "options": {}
+      },
+      "id": "898b755c-45c2-4ca5-a067-be9a80af00f8",
+      "name": "Notify Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5312,
+        2336
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hRSuMG1zm5tjVuL3",
+          "name": "Meta WhatsApp API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Si SESSIONS est vide, on passe un item vide pour que le flux continue\n// Main Logic gere deja le cas sessionRow=undefined\nconst items = $input.all();\nreturn items.length > 0 ? items : [{ json: { _empty: true } }];"
+      },
+      "id": "b70f7ab9-45e7-4030-bac1-d0437530e4db",
+      "name": "Handle Empty Sessions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4448,
+        2208
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook POST": {
+      "main": [
+        [
+          {
+            "node": "Parse Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Payload": {
+      "main": [
+        [
+          {
+            "node": "Is Text Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Text Message": {
+      "main": [
+        [
+          {
+            "node": "Read SESSIONS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read SESSIONS": {
+      "main": [
+        [
+          {
+            "node": "Handle Empty Sessions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read MENU": {
+      "main": [
+        [
+          {
+            "node": "Main Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Main Logic": {
+      "main": [
+        [
+          {
+            "node": "Should Update Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Update Session": {
+      "main": [
+        [
+          {
+            "node": "Update Session",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send to Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Session": {
+      "main": [
+        [
+          {
+            "node": "Send to Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Client": {
+      "main": [
+        [
+          {
+            "node": "Should Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Notify Owner": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Empty Sessions": {
+      "main": [
+        [
+          {
+            "node": "Read MENU",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "aH3lvlamtK7wcLtE",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "8c9d9450-2145-4431-b6b2-10da2b3913ea",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "552a7bef4af151e348599b3ce62f7277353c34916765ab49dd6cb9625079cd23"
+  },
+  "id": "yEqDQTLLff6bgGra",
+  "tags": []
+}

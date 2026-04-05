@@ -1,0 +1,134 @@
+{
+  "name": "FoodBuddy - Meta Webhook Verification",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "foodbuddy",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a2db627f-fa08-49b7-a397-7b371d0024ee",
+      "name": "Webhook GET",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        176
+      ],
+      "webhookId": "foodbuddy-get"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-token",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "rightValue": "foodbuddy_verify_2025",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b80f5b99-0bfa-4292-ac32-c7a2e0beaebf",
+      "name": "Check Token",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        128,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $('Webhook GET').item.json.query['hub.challenge'] }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "77eff341-fe11-4a46-b3e2-40a5996531cd",
+      "name": "Return Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        336,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Forbidden",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "15818ef1-1be9-42de-b963-18615a62345c",
+      "name": "Return Forbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        336,
+        304
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook GET": {
+      "main": [
+        [
+          {
+            "node": "Check Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Token": {
+      "main": [
+        [
+          {
+            "node": "Return Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "aH3lvlamtK7wcLtE",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "3ad8ca78-c74a-4506-bbef-61c16b9f2d85",
+  "meta": {
+    "instanceId": "552a7bef4af151e348599b3ce62f7277353c34916765ab49dd6cb9625079cd23"
+  },
+  "id": "8vAfebnKpCckZenL",
+  "tags": []
+}

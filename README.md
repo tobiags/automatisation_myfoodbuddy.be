@@ -355,8 +355,8 @@ After order confirmation, add node:
 
 ## 📬 Contact & Questions
 
-**Developer:** [Your Name]
-**Portfolio:** [Your website/GitHub]
+**Developer:** Tobias AGOSSOU
+**Portfolio:** https://github.com/tobiags
 **Business:** https://myfoodbuddy.be/
 
 For questions about this automation:
